@@ -65,14 +65,18 @@ export default function App() {
   const [tournaments, setTournaments] = useState([]);
   const [loaded, setLoaded] = useState(false);
   const [saveError, setSaveError] = useState("");
+  const [members, setMembers] = useState([]); // noms (minuscules) des joueurs de l'association
 
   useEffect(() => {
     (async () => {
-      const [{ data: dRows, error: dErr }, { data: tRows, error: tErr }] = await Promise.all([
+      const [{ data: dRows, error: dErr }, { data: tRows, error: tErr }, { data: pRows, error: pErr }] = await Promise.all([
         supabase.from("duels").select("*").order("date", { ascending: false }),
         supabase.from("tournaments").select("*").order("date", { ascending: false }),
+        supabase.from("players").select("name").eq("is_member", true),
       ]);
       if (dErr || tErr) setSaveError("Impossible de charger les données depuis Supabase.");
+      else if (pErr) setSaveError("Impossible de charger la liste des membres (table players).");
+      setMembers((pRows || []).map((r) => r.name.trim().toLowerCase()));
       setDuels((dRows || []).map(duelFromDb));
       setTournaments((tRows || []).map(tournamentFromDb));
       setLoaded(true);
@@ -385,7 +389,7 @@ export default function App() {
             onRemoveDuel={removeDuel}
           />
         ) : tab === "classement" ? (
-          <RankingTab duels={duels} />
+          <RankingTab duels={duels} members={members} />
         ) : (
           <StatsTab duels={duels} />
         )}
@@ -757,7 +761,7 @@ function RankImg({ visual, size = 40 }) {
   );
 }
 
-function computeRanking(duels) {
+function computeRanking(duels, members) {
   const map = {};
   const ensure = (name) => {
     const clean = name.trim();
@@ -772,7 +776,9 @@ function computeRanking(duels) {
     else if (duel.winner === "p2") { b.w++; a.l++; }
     else { a.d++; b.d++; }
   });
+  const memberSet = new Set(members);
   return Object.values(map)
+    .filter((p) => memberSet.has(p.player.toLowerCase())) // seuls les membres de l'association sont classés
     .map((p) => {
       const games = p.w + p.l + p.d;
       const score = ((p.w + 0.5 * p.d + PRIOR_GAMES * 0.5) / (games + PRIOR_GAMES)) * 100;
@@ -784,11 +790,11 @@ function computeRanking(duels) {
     .sort((x, y) => (!!y.tier - !!x.tier) || y.score - x.score || y.games - x.games);
 }
 
-function RankingTab({ duels }) {
+function RankingTab({ duels, members }) {
   const [tcg, setTcg] = useState("all");
   const ranking = useMemo(
-    () => computeRanking(duels.filter((d) => tcg === "all" || d.tcg === tcg)),
-    [duels, tcg]
+    () => computeRanking(duels.filter((d) => tcg === "all" || d.tcg === tcg), members),
+    [duels, tcg, members]
   );
 
   return (
@@ -814,7 +820,11 @@ function RankingTab({ duels }) {
 
       <div className="card">
         {ranking.length === 0 ? (
-          <div className="empty-state">Pas encore de duels pour établir un classement.</div>
+          <div className="empty-state">
+            {members.length === 0
+              ? "Aucun membre défini : ajoute les joueurs de l'association dans la table players de Supabase."
+              : "Pas encore de duels pour établir un classement."}
+          </div>
         ) : (
           <table className="standings">
             <thead>
@@ -828,18 +838,18 @@ function RankingTab({ duels }) {
                   <td>
                     {(() => {
                       const v = rankVisual(tcg, p.tier ? p.tier.key : "unranked");
+                      const color = p.tier ? p.tier.color : "var(--text-dim)";
+                      const label = v ? v.name : (p.tier ? p.tier.label : "Non classé");
                       return (
                         <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
                           <RankImg visual={v} />
-                          <div style={{ display: "flex", flexDirection: "column", gap: 3, alignItems: "flex-start" }}>
-                            {p.tier ? (
-                              <span className="tier-badge" style={{ background: p.tier.color + "26", color: p.tier.color }}>{p.tier.label}</span>
-                            ) : (
-                              <span className="tier-badge" style={{ background: "var(--surface-2)", color: "var(--text-dim)" }}>
-                                Non classé · {p.games}/{PLACEMENT_GAMES}
+                          <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
+                            <span style={{ fontWeight: 600, color }}>{label}</span>
+                            {!p.tier && (
+                              <span style={{ fontSize: 11.5, color: "var(--text-dim)" }}>
+                                {p.games}/{PLACEMENT_GAMES} duels pour être classé
                               </span>
                             )}
-                            {v && <span style={{ fontSize: 11.5, color: "var(--text-dim)" }}>{v.name}</span>}
                           </div>
                         </div>
                       );
@@ -861,7 +871,7 @@ function RankingTab({ duels }) {
           {TIERS.map((t) => (
             <div key={t.key}>
               <RankImg visual={rankVisual(tcg, t.key)} size={28} />
-              <span className="tier-badge" style={{ background: t.color + "26", color: t.color, minWidth: 74, textAlign: "center" }}>{t.label}</span>
+              <span style={{ fontWeight: 600, color: t.color }}>{(rankVisual(tcg, t.key) || {}).name || t.label}</span>
               <span>{t.minGames === 0 ? `${PLACEMENT_GAMES} duels joués minimum` : `${t.minGames}+ duels et score ≥ ${t.minScore}`}</span>
             </div>
           ))}
