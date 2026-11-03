@@ -42,6 +42,7 @@ const duelFromDb = (r) => ({
   winner: r.winner,
   tournamentId: r.tournament_id,
   round: r.round,
+  topCut: r.top_cut,
 });
 const duelToDb = (d) => ({
   tcg: d.tcg,
@@ -53,6 +54,7 @@ const duelToDb = (d) => ({
   winner: d.winner,
   tournament_id: d.tournamentId || null,
   round: d.round || null,
+  top_cut: d.topCut || null,
 });
 const tournamentFromDb = (r) => ({ id: r.id, name: r.name, tcg: r.tcg, date: r.date });
 const tournamentToDb = (t) => ({ name: t.name, tcg: t.tcg, date: t.date });
@@ -337,6 +339,15 @@ export default function App() {
 
         .chart-wrap { height: 260px; margin-top: 6px; }
 
+        .tier-badge {
+          display: inline-block; font-size: 11.5px; font-weight: 600;
+          padding: 3px 9px; border-radius: 999px; letter-spacing: 0.3px; white-space: nowrap;
+        }
+        .rank-pos { font-family: 'IBM Plex Mono', monospace; color: var(--text-dim); width: 34px; }
+        .rank-score { font-family: 'Fraunces', serif; font-weight: 600; font-size: 15px; }
+        .rank-legend { display: flex; flex-direction: column; gap: 8px; font-size: 13px; color: var(--text-dim); }
+        .rank-legend div { display: flex; align-items: center; gap: 10px; }
+
         @media (max-width: 640px) {
           .form-grid { grid-template-columns: 1fr; }
           .stats-top { grid-template-columns: 1fr 1fr; }
@@ -351,6 +362,7 @@ export default function App() {
           <div className="tabs">
             <button className={`tab-btn ${tab === "duels" ? "active" : ""}`} onClick={() => setTab("duels")}>Duels</button>
             <button className={`tab-btn ${tab === "tournois" ? "active" : ""}`} onClick={() => setTab("tournois")}>Tournois</button>
+            <button className={`tab-btn ${tab === "classement" ? "active" : ""}`} onClick={() => setTab("classement")}>Classement</button>
             <button className={`tab-btn ${tab === "stats" ? "active" : ""}`} onClick={() => setTab("stats")}>Statistiques</button>
           </div>
         </div>
@@ -372,6 +384,8 @@ export default function App() {
             onAddDuel={addDuel}
             onRemoveDuel={removeDuel}
           />
+        ) : tab === "classement" ? (
+          <RankingTab duels={duels} />
         ) : (
           <StatsTab duels={duels} />
         )}
@@ -390,6 +404,7 @@ function DuelForm({ tournaments, presetTournamentId, onAdd, onDone }) {
   const [winner, setWinner] = useState("p1");
   const [tournamentId, setTournamentId] = useState(presetTournamentId || "");
   const [round, setRound] = useState("");
+  const [topCut, setTopCut] = useState("");
 
   const relevantTournaments = tournaments.filter((t) => t.tcg === tcg);
 
@@ -405,8 +420,9 @@ function DuelForm({ tournaments, presetTournamentId, onAdd, onDone }) {
       winner,
       tournamentId: tournamentId || null,
       round: round ? Number(round) : null,
+      topCut: topCut ? Number(topCut) : null,
     });
-    setP1(""); setD1(""); setP2(""); setD2(""); setRound(""); setWinner("p1");
+    setP1(""); setD1(""); setP2(""); setD2(""); setRound(""); setTopCut(""); setWinner("p1");
     if (onDone) onDone();
   };
 
@@ -471,6 +487,10 @@ function DuelForm({ tournaments, presetTournamentId, onAdd, onDone }) {
           <label>Round (optionnel)</label>
           <input type="number" min="1" value={round} onChange={(e) => setRound(e.target.value)} placeholder="1" />
         </div>
+        <div className="field">
+          <label>Top cut (optionnel)</label>
+          <input type="number" min="2" value={topCut} onChange={(e) => setTopCut(e.target.value)} placeholder="Ex : 8 pour un Top 8" />
+        </div>
       </div>
       <button className="btn-primary" onClick={submit}>Enregistrer le duel</button>
     </div>
@@ -479,6 +499,11 @@ function DuelForm({ tournaments, presetTournamentId, onAdd, onDone }) {
 
 function DuelRow({ duel, onRemove, tournamentName }) {
   const info = tcgInfo(duel.tcg);
+  const tag = [
+    tournamentName,
+    duel.round ? `R${duel.round}` : null,
+    duel.topCut ? `Top ${duel.topCut}` : null,
+  ].filter(Boolean).join(" · ");
   return (
     <div className="duel-row">
       <div className="duel-date">{fmtDate(duel.date)}</div>
@@ -488,7 +513,7 @@ function DuelRow({ duel, onRemove, tournamentName }) {
       <div className="duel-side left">
         <span className={`duel-player ${duel.winner === "p1" ? "winner" : ""}`}>{duel.player1}</span>
         {duel.deck1 && <span className="duel-deck">{duel.deck1}</span>}
-        {tournamentName && <span className="tournament-tag">{tournamentName}{duel.round ? ` · R${duel.round}` : ""}</span>}
+        {tag && <span className="tournament-tag">{tag}</span>}
       </div>
       <div className="duel-vs">{duel.winner === "draw" ? "= = =" : "vs"}</div>
       <div className="duel-side">
@@ -667,6 +692,183 @@ function TournamentsTab({ tournaments, duels, onAddTournament, onRemoveTournamen
             );
           })
         )}
+      </div>
+    </>
+  );
+}
+
+// --- Classement / prestige -------------------------------------------------
+// Score = taux de victoire "lissé" : on ajoute PRIOR_GAMES duels fictifs à 50 %.
+// Un 5-0 vaut donc ~67 % et non 100 %, et le score ne devient fiable qu'avec du volume.
+// Les égalités comptent pour une demi-victoire.
+// Pour atteindre un rang il faut À LA FOIS assez de duels ET un score suffisant.
+const PRIOR_GAMES = 10;
+const PLACEMENT_GAMES = 5; // en dessous : "Non classé"
+const TIERS = [
+  { key: "bronze",   label: "Bronze",  color: "#B07A4A", minGames: 0,  minScore: 0 },
+  { key: "silver",   label: "Argent",  color: "#A9B1BA", minGames: 10, minScore: 50 },
+  { key: "gold",     label: "Or",      color: "#C9A227", minGames: 20, minScore: 55 },
+  { key: "platinum", label: "Platine", color: "#4FB3BF", minGames: 40, minScore: 60 },
+  { key: "diamond",  label: "Diamant", color: "#7AA2F7", minGames: 75, minScore: 65 },
+];
+
+// --- Visuels des rangs --------------------------------------------------------
+// Les images se placent dans le dossier /public de ton projet (Vite les sert à la racine) :
+//   public/ranks/generic/bronze.png, public/ranks/yugioh/bronze.png, etc.
+// Pour un jeu donné, on cherche d'abord son visuel spécifique, sinon le visuel générique.
+// Il suffit donc de ne remplir que les jeux / rangs que tu veux personnaliser.
+// Clés : unranked, bronze, silver, gold, platinum, diamond
+const RANK_VISUALS = {
+  generic: {
+    unranked: { img: "/ranks/generic/unranked.png", name: "Recrue" },
+    bronze:   { img: "/ranks/generic/bronze.png",   name: "Bronze" },
+    silver:   { img: "/ranks/generic/silver.png",   name: "Argent" },
+    gold:     { img: "/ranks/generic/gold.png",     name: "Or" },
+    platinum: { img: "/ranks/generic/platinum.png", name: "Platine" },
+    diamond:  { img: "/ranks/generic/diamond.png",  name: "Diamant" },
+  },
+  yugioh: {
+    unranked: { img: "/ranks/yugioh/unranked.png", name: "Crane serviteur" },
+    bronze:   { img: "/ranks/yugioh/bronze.png",   name: "Kuriboh" },          // à remplacer par ton choix
+    silver:   { img: "/ranks/yugioh/silver.png",   name: "Magicien Sombre" },  // idem
+    gold:     { img: "/ranks/yugioh/gold.png",     name: "Dragon Blanc aux Yeux Bleus" },
+    platinum: { img: "/ranks/yugioh/platinum.png", name: "Magicien Sombre Illusionniste" },
+    diamond:  { img: "/ranks/yugioh/diamond.png",  name: "Exodia" },
+  },
+  // riftbound: { bronze: { img: "...", name: "..." }, ... },
+  // onepiece:  { ... },
+};
+
+function rankVisual(tcgKey, tierKey) {
+  return (RANK_VISUALS[tcgKey] && RANK_VISUALS[tcgKey][tierKey]) || RANK_VISUALS.generic[tierKey];
+}
+
+function RankImg({ visual, size = 40 }) {
+  const [broken, setBroken] = useState(false);
+  if (!visual || !visual.img || broken) return null; // pas d'image => on n'affiche rien
+  return (
+    <img
+      src={visual.img}
+      alt={visual.name}
+      title={visual.name}
+      onError={() => setBroken(true)}
+      style={{ width: size, height: size, objectFit: "cover", borderRadius: 6, flexShrink: 0 }}
+    />
+  );
+}
+
+function computeRanking(duels) {
+  const map = {};
+  const ensure = (name) => {
+    const clean = name.trim();
+    const key = clean.toLowerCase(); // "ken" et "Ken" = même joueur
+    if (!map[key]) map[key] = { player: clean, w: 0, l: 0, d: 0 };
+    return map[key];
+  };
+  duels.forEach((duel) => {
+    const a = ensure(duel.player1);
+    const b = ensure(duel.player2);
+    if (duel.winner === "p1") { a.w++; b.l++; }
+    else if (duel.winner === "p2") { b.w++; a.l++; }
+    else { a.d++; b.d++; }
+  });
+  return Object.values(map)
+    .map((p) => {
+      const games = p.w + p.l + p.d;
+      const score = ((p.w + 0.5 * p.d + PRIOR_GAMES * 0.5) / (games + PRIOR_GAMES)) * 100;
+      const tier = games < PLACEMENT_GAMES
+        ? null
+        : [...TIERS].reverse().find((t) => games >= t.minGames && score >= t.minScore);
+      return { ...p, games, score, tier };
+    })
+    .sort((x, y) => (!!y.tier - !!x.tier) || y.score - x.score || y.games - x.games);
+}
+
+function RankingTab({ duels }) {
+  const [tcg, setTcg] = useState("all");
+  const ranking = useMemo(
+    () => computeRanking(duels.filter((d) => tcg === "all" || d.tcg === tcg)),
+    [duels, tcg]
+  );
+
+  return (
+    <>
+      <div className="card">
+        <p className="section-title">Classement</p>
+        <div className="filter-row" style={{ marginBottom: 0 }}>
+          <button
+            className={`filter-chip ${tcg === "all" ? "active" : ""}`}
+            style={tcg === "all" ? { background: "var(--gold)", borderColor: "var(--gold)" } : {}}
+            onClick={() => setTcg("all")}
+          >Tous les jeux</button>
+          {TCGS.map((t) => (
+            <button
+              key={t.key}
+              className={`filter-chip ${tcg === t.key ? "active" : ""}`}
+              style={tcg === t.key ? { background: t.color, borderColor: t.color } : {}}
+              onClick={() => setTcg(t.key)}
+            >{t.label}</button>
+          ))}
+        </div>
+      </div>
+
+      <div className="card">
+        {ranking.length === 0 ? (
+          <div className="empty-state">Pas encore de duels pour établir un classement.</div>
+        ) : (
+          <table className="standings">
+            <thead>
+              <tr><th></th><th>Joueur</th><th>Rang</th><th>Duels</th><th>V-D-N</th><th>Score</th></tr>
+            </thead>
+            <tbody>
+              {ranking.map((p, i) => (
+                <tr key={p.player.toLowerCase()}>
+                  <td className="rank-pos">{p.tier ? i + 1 : "–"}</td>
+                  <td style={{ fontWeight: 600 }}>{p.player}</td>
+                  <td>
+                    {(() => {
+                      const v = rankVisual(tcg, p.tier ? p.tier.key : "unranked");
+                      return (
+                        <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                          <RankImg visual={v} />
+                          <div style={{ display: "flex", flexDirection: "column", gap: 3, alignItems: "flex-start" }}>
+                            {p.tier ? (
+                              <span className="tier-badge" style={{ background: p.tier.color + "26", color: p.tier.color }}>{p.tier.label}</span>
+                            ) : (
+                              <span className="tier-badge" style={{ background: "var(--surface-2)", color: "var(--text-dim)" }}>
+                                Non classé · {p.games}/{PLACEMENT_GAMES}
+                              </span>
+                            )}
+                            {v && <span style={{ fontSize: 11.5, color: "var(--text-dim)" }}>{v.name}</span>}
+                          </div>
+                        </div>
+                      );
+                    })()}
+                  </td>
+                  <td>{p.games}</td>
+                  <td>{p.w}-{p.l}-{p.d}</td>
+                  <td className="rank-score">{p.score.toFixed(1)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </div>
+
+      <div className="card">
+        <p className="section-title">Paliers</p>
+        <div className="rank-legend">
+          {TIERS.map((t) => (
+            <div key={t.key}>
+              <RankImg visual={rankVisual(tcg, t.key)} size={28} />
+              <span className="tier-badge" style={{ background: t.color + "26", color: t.color, minWidth: 74, textAlign: "center" }}>{t.label}</span>
+              <span>{t.minGames === 0 ? `${PLACEMENT_GAMES} duels joués minimum` : `${t.minGames}+ duels et score ≥ ${t.minScore}`}</span>
+            </div>
+          ))}
+          <div style={{ marginTop: 6, fontSize: 12 }}>
+            Score = taux de victoire lissé ({PRIOR_GAMES} duels fictifs à 50 %), égalité = ½ victoire. Plus on joue, plus le score reflète le vrai niveau.
+          </div>
+        </div>
       </div>
     </>
   );
