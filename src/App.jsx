@@ -736,7 +736,7 @@ const RANK_VISUALS = {
     bronze:   { img: "/ranks/yugioh/bronze.png",   name: "Kuriboh" },          // à remplacer par ton choix
     silver:   { img: "/ranks/yugioh/silver.png",   name: "Magicien Sombre" },  // idem
     gold:     { img: "/ranks/yugioh/gold.png",     name: "Dragon Blanc aux Yeux Bleus" },
-    platinum: { img: "/ranks/yugioh/platinum.png", name: "Magicien Sombre Illusionniste" },
+    platinum: { img: "/ranks/yugioh/platinum.png", name: "Obelisk le Tourmenteur" },
     diamond:  { img: "/ranks/yugioh/diamond.png",  name: "Exodia" },
   },
   // riftbound: { bronze: { img: "...", name: "..." }, ... },
