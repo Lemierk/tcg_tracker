@@ -15,6 +15,7 @@ const TCGS = [
   { key: "yugioh", label: "Yu-Gi-Oh!", color: "#8B6BC7", short: "YGO" },
   { key: "riftbound", label: "Riftbound", color: "#3FA9A0", short: "RFB" },
   { key: "onepiece", label: "One Piece", color: "#D3574A", short: "OP" },
+  { key: "cyberpunk", label: "Cyberpunk", color: "#F5E642", short: "CP" },
 ];
 
 const tcgInfo = (key) => TCGS.find((t) => t.key === key) || TCGS[0];
@@ -362,7 +363,7 @@ export default function App() {
       <div className="topbar">
         <div className="topbar-inner">
           <p className="brand">Feuille de match</p>
-          <p className="brand-sub">Suivi des duels et tournois — Yu-Gi-Oh!, Riftbound, One Piece · données partagées entre tous les utilisateurs de cette app</p>
+          <p className="brand-sub">Suivi des duels et tournois — Yu-Gi-Oh!, Riftbound, One Piece, Cyberpunk · données partagées entre tous les utilisateurs de cette app</p>
           <div className="tabs">
             <button className={`tab-btn ${tab === "duels" ? "active" : ""}`} onClick={() => setTab("duels")}>Duels</button>
             <button className={`tab-btn ${tab === "tournois" ? "active" : ""}`} onClick={() => setTab("tournois")}>Tournois</button>
@@ -399,8 +400,9 @@ export default function App() {
 }
 
 function DuelForm({ tournaments, presetTournamentId, onAdd, onDone }) {
-  const [tcg, setTcg] = useState(TCGS[0].key);
-  const [date, setDate] = useState(todayISO());
+  const presetTournament = presetTournamentId ? tournaments.find((t) => t.id === presetTournamentId) : null;
+  const [tcg, setTcg] = useState(presetTournament ? presetTournament.tcg : TCGS[0].key);
+  const [date, setDate] = useState(presetTournament && presetTournament.date ? presetTournament.date.slice(0, 10) : todayISO());
   const [p1, setP1] = useState("");
   const [d1, setD1] = useState("");
   const [p2, setP2] = useState("");
@@ -436,7 +438,7 @@ function DuelForm({ tournaments, presetTournamentId, onAdd, onDone }) {
       <div className="form-grid">
         <div className="field">
           <label>Jeu</label>
-          <select value={tcg} onChange={(e) => { setTcg(e.target.value); setTournamentId(""); }}>
+          <select value={tcg} onChange={(e) => { setTcg(e.target.value); if (tournamentId) { setTournamentId(""); setDate(todayISO()); } }}>
             {TCGS.map((t) => <option key={t.key} value={t.key}>{t.label}</option>)}
           </select>
         </div>
@@ -481,7 +483,12 @@ function DuelForm({ tournaments, presetTournamentId, onAdd, onDone }) {
         {!presetTournamentId && (
           <div className="field">
             <label>Tournoi (optionnel)</label>
-            <select value={tournamentId} onChange={(e) => setTournamentId(e.target.value)}>
+            <select value={tournamentId} onChange={(e) => {
+              const id = e.target.value;
+              setTournamentId(id);
+              const t = tournaments.find((x) => x.id === id);
+              setDate(t && t.date ? t.date.slice(0, 10) : todayISO()); // date du tournoi, ou aujourd'hui pour un duel isolé
+            }}>
               <option value="">Duel isolé</option>
               {relevantTournaments.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
             </select>
@@ -736,11 +743,12 @@ const RANK_VISUALS = {
     bronze:   { img: "/ranks/yugioh/bronze.png",   name: "Kuriboh" },          // à remplacer par ton choix
     silver:   { img: "/ranks/yugioh/silver.png",   name: "Magicien Sombre" },  // idem
     gold:     { img: "/ranks/yugioh/gold.png",     name: "Dragon Blanc aux Yeux Bleus" },
-    platinum: { img: "/ranks/yugioh/platinum.png", name: "Obelisk le Tourmenteur" },
+    platinum: { img: "/ranks/yugioh/platinum.png", name: "Magicien Sombre Illusionniste" },
     diamond:  { img: "/ranks/yugioh/diamond.png",  name: "Exodia" },
   },
   // riftbound: { bronze: { img: "...", name: "..." }, ... },
   // onepiece:  { ... },
+  // cyberpunk: { ... },
 };
 
 function rankVisual(tcgKey, tierKey) {
