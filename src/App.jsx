@@ -747,14 +747,14 @@ const RANK_VISUALS = {
     diamond:  { img: "/ranks/yugioh/diamond.png",  name: "Exodia" },
   },
   // riftbound: { bronze: { img: "...", name: "..." }, ... },
-   onepiece:  { ... 
+  onepiece: { 
     unranked: { img: "/ranks/generic/unranked.png", name: "Brigand des montagnes" },
     bronze:   { img: "/ranks/generic/bronze.png",   name: "Rookie" },
     silver:   { img: "/ranks/generic/silver.png",   name: "Lieutenant" },
     gold:     { img: "/ranks/generic/gold.png",     name: "Capitaine" },
     platinum: { img: "/ranks/generic/platinum.png", name: "Corsaire" },
     diamond:  { img: "/ranks/generic/diamond.png",  name: "Yunko" },
-   },
+  },
   // cyberpunk: { ... },
 };
 
